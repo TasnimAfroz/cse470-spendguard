@@ -56,6 +56,7 @@ export default function CardDetailPage() {
                 {canUnfreeze && <button className="btn" onClick={() => setAction('unfreeze')}>Unfreeze</button>}
                 {c.status === 'FROZEN' && isHolder && !isFinance && <span className="muted small">Ask your manager to unfreeze this card.</span>}
                 {live && isManager && <button className="btn btn-danger-ghost" onClick={() => setAction('terminate')}>Terminate</button>}
+                {live && <Link to={`/limit-requests?new=${c.id}`} className="btn">Request limit increase</Link>}
                 {!live && <span className="muted small">This card is {c.status.toLowerCase()} and can no longer be used or changed.</span>}
               </div>
             </div>

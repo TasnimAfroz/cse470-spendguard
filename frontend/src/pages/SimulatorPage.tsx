@@ -1,7 +1,8 @@
 import { FormEvent, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { CATEGORIES, CATEGORY_LABEL, type ChargeResult, type MerchantCategory } from '../api/types';
-import { Badge, dateTime, Empty, ErrorBox, Field, money, PageHeader, useLoad, useSubmit } from '../components/ui';
+import { Badge, ChainList, dateTime, Empty, ErrorBox, Field, money, PageHeader, useLoad, useSubmit } from '../components/ui';
 
 const PRESETS: { label: string; merchantName: string; merchantCategory: MerchantCategory; amount: number }[] = [
   { label: 'AWS bill', merchantName: 'AWS', merchantCategory: 'CLOUD', amount: 12500 },
@@ -16,7 +17,11 @@ const PRESETS: { label: string; merchantName: string; merchantCategory: Merchant
 export default function SimulatorPage() {
   const cards = useLoad(() => api.cards());
   const recent = useLoad(() => api.transactions(15));
-  const [f, setF] = useState({ cardNumber: '', expiry: '', cvv: '', merchantName: '', merchantCategory: 'SAAS' as MerchantCategory, amount: '', useTime: false, simulatedAt: '' });
+  const fx = useLoad(() => api.fxRates()); // F10: currencies the company has rates for
+  const [f, setF] = useState({ cardNumber: '', expiry: '', cvv: '', merchantName: '', merchantCategory: 'SAAS' as MerchantCategory, amount: '', currency: '', useTime: false, simulatedAt: '', overrideCode: '' });
+  const base = fx.data?.baseCurrency ?? 'BDT';
+  const currency = f.currency || base;
+  const rate = fx.data?.rates.find((r) => r.currency === currency);
   const [result, setResult] = useState<ChargeResult | null>(null);
   const [pickErr, setPickErr] = useState<string[] | null>(null);
   const { busy, errors, run } = useSubmit();
@@ -37,7 +42,9 @@ export default function SimulatorPage() {
       const r = await api.charge({
         cardNumber: f.cardNumber.replace(/\s/g, ''), expiryMonth: Number(mm), expiryYear: 2000 + Number(yy), cvv: f.cvv,
         merchantName: f.merchantName, merchantCategory: f.merchantCategory, amount: Number(f.amount),
+        currency: currency === base ? undefined : currency,
         simulatedAt: f.useTime && f.simulatedAt ? new Date(f.simulatedAt).toISOString() : undefined,
+        overrideCode: f.overrideCode.trim() || undefined, // F13
       });
       setResult(r);
       recent.reload();
@@ -74,8 +81,26 @@ export default function SimulatorPage() {
                 {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
               </select>
             </Field>
-            <Field label="Amount (BDT)"><input type="number" min="0.01" step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required /></Field>
+            <Field label={`Amount (${currency})`}>
+              <div className="inline-fields">
+                <input type="number" min="0.01" step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
+                <select value={currency} onChange={(e) => setF({ ...f, currency: e.target.value })} aria-label="Currency">
+                  <option value={base}>{base}</option>
+                  {fx.data?.rates.map((r) => <option key={r.currency} value={r.currency}>{r.currency}</option>)}
+                </select>
+              </div>
+            </Field>
           </div>
+          {rate && (
+            <div className="fx-note">
+              F10: charged in {currency}; converted at {rate.effectiveRate} {base} per {currency} (rate {rate.rateToBase} + {rate.markupPercent}% fee)
+              {f.amount && <> ≈ <span className="strong">{money(Number(f.amount) * rate.effectiveRate, base)}</span></>}
+              {rate.stale && <> · <span className="strong">this rate is stale, so the charge will be declined</span></>}
+            </div>
+          )}
+          <Field label="Emergency override code (F13, optional)" hint="6 digits from the Finance Admin. Lets this one payment pass limits, day/time, category, budget and receipt rules; never CVV, card status or wallet balance.">
+            <input className="mono" value={f.overrideCode} onChange={(e) => setF({ ...f, overrideCode: e.target.value })} pattern="\d{6}" maxLength={6} placeholder="leave empty for a normal payment" autoComplete="off" />
+          </Field>
           <label className="check-inline"><input type="checkbox" checked={f.useTime} onChange={(e) => setF({ ...f, useTime: e.target.checked })} /> Test the day/time rule at another moment (demo aid)</label>
           {f.useTime && <Field label="Pretend the purchase happens at" hint="Your browser's local time. Affects only the day/time check."><input type="datetime-local" value={f.simulatedAt} onChange={(e) => setF({ ...f, simulatedAt: e.target.value })} required /></Field>}
           <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Authorizing…' : 'Pay'}</button>
@@ -88,27 +113,32 @@ export default function SimulatorPage() {
             <>
               <div className="verdict">
                 <Badge value={result.status} />
-                <span className="verdict-amount">{money(result.amount)}</span>
+                <span className="verdict-amount">{money(result.amount, result.currency)}</span>
+                {result.originalCurrency && result.originalCurrency !== result.currency && <span className="muted">({money(result.originalAmount, result.originalCurrency)})</span>}
                 <span className="muted">at {result.merchantName}</span>
               </div>
               {result.status === 'DECLINED' && <p className="decline-reason"><span className="mono">{result.declineCode}</span><br />{result.message}</p>}
               {result.status === 'APPROVED' && result.walletBalanceAfter !== null && <p className="muted">Department wallet balance now {money(result.walletBalanceAfter)}{result.cardStatusAfter === 'BURNED' ? ' · single-use card burned' : ''}</p>}
-              <ol className="chain">
-                {result.checkTrace.map((c, i) => (
-                  <li key={i} className={c.passed ? 'pass' : 'fail'}>
-                    <span className="chain-mark">{c.passed ? '✓' : '✕'}</span>
-                    <div><div className="strong">{c.check}</div><div className="muted small">{c.detail}</div></div>
-                  </li>
-                ))}
-              </ol>
-              {result.checkTrace.length < 9 && <p className="muted small">The chain stops at the first failed check; later checks did not run.</p>}
+              {result.overrideUsed && <p className="small"><Badge value="Emergency override used" tone="amber" /> {result.overriddenChecks.length ? `Let through: ${result.overriddenChecks.join(', ')}.` : 'No rule needed overriding.'} The code cannot be used again. <Link to="/overrides">Overrides (F13) →</Link></p>}
+              {result.priceDrift && <p className="small"><Badge value={result.priceDrift.kind} /> Subscription price {money(result.priceDrift.expected)} → {money(result.priceDrift.charged)}. <Link to="/subscriptions">Subscriptions (F16) →</Link></p>}
+              {result.alerts.length > 0 && (
+                <div className="alert alert-warning small">
+                  <span className="strong">Anomaly detection (F17):</span>
+                  <ul>{result.alerts.map((a, i) => <li key={i}><Badge value={a.severity} /> {a.message}</li>)}</ul>
+                  <Link to="/alerts">Open alerts →</Link>
+                </div>
+              )}
+              {result.declineCode === 'RECEIPTS_OVERDUE' && <p className="small"><Link to="/receipts">Upload the missing receipt (F14) →</Link></p>}
+              <ChainList trace={result.checkTrace} />
+              {result.checkTrace.length < result.chainLength && <p className="muted small">The chain stops at the first failed check; later checks did not run.</p>}
+              <p className="small"><Link to="/transactions">Open the full history (F9) →</Link></p>
             </>
           )}
         </section>
       </div>
 
       <section className="panel flush">
-        <div className="panel-head pad"><h2>Recent attempts</h2><span className="muted small">Full search and filters arrive with F9</span></div>
+        <div className="panel-head pad"><h2>Recent attempts</h2><Link to="/transactions" className="small">Search all transactions (F9) →</Link></div>
         <ErrorBox errors={recent.error} />
         {recent.data && recent.data.length === 0 && <Empty>No attempts yet.</Empty>}
         {recent.data && recent.data.length > 0 && (
@@ -120,7 +150,7 @@ export default function SimulatorPage() {
                   <td className="nowrap small">{dateTime(t.createdAt)}</td>
                   <td>{t.cardNickname ?? <span className="muted">unknown</span>}<div className="muted small mono">•••• {t.cardLast4}</div></td>
                   <td>{t.merchantName}<div className="muted small">{CATEGORY_LABEL[t.merchantCategory]}</div></td>
-                  <td className="num">{money(t.amount, t.currency)}</td>
+                  <td className="num">{money(t.amount, t.currency)}{t.originalCurrency && t.originalCurrency !== t.currency && <div className="muted small">{money(t.originalAmount, t.originalCurrency)}</div>}</td>
                   <td><Badge value={t.status} />{t.declineMessage && <div className="muted small">{t.declineMessage}</div>}</td>
                 </tr>
               ))}

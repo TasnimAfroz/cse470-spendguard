@@ -55,6 +55,7 @@ export class CardStatusHandler extends AuthorizationHandler {
 /** 4. Weekday and hour, evaluated in the company's timezone. */
 export class TimeWindowHandler extends AuthorizationHandler {
   readonly name = 'Allowed day and time';
+  readonly overridable = true; // F13 policy rule
   protected async check(ctx: AuthorizationContext): Promise<CheckOutcome> {
     const { allowedDays, allowedHours } = ctx.card!.rules;
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: ctx.timezone, weekday: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
@@ -78,6 +79,7 @@ export class TimeWindowHandler extends AuthorizationHandler {
 /** 5. Merchant category (MCC lock). */
 export class MerchantCategoryHandler extends AuthorizationHandler {
   readonly name = 'Merchant category allowed';
+  readonly overridable = true; // F13 policy rule
   protected async check(ctx: AuthorizationContext): Promise<CheckOutcome> {
     const allowed = ctx.card!.rules.allowedCategories ?? [];
     const cat = ctx.request.merchantCategory;
@@ -91,6 +93,7 @@ export class MerchantCategoryHandler extends AuthorizationHandler {
 /** 6. Merchant name lock (vendor-locked / subscription cards). */
 export class MerchantLockHandler extends AuthorizationHandler {
   readonly name = 'Merchant allowed';
+  readonly overridable = true; // F13 policy rule
   protected async check(ctx: AuthorizationContext): Promise<CheckOutcome> {
     const allowed = ctx.card!.rules.allowedMerchants ?? [];
     const name = ctx.request.merchantName.trim().toLowerCase();
@@ -104,9 +107,10 @@ export class MerchantLockHandler extends AuthorizationHandler {
 /** 7. Single payment size. */
 export class TransactionLimitHandler extends AuthorizationHandler {
   readonly name = 'Per-transaction limit';
+  readonly overridable = true; // F13 policy rule
   protected async check(ctx: AuthorizationContext): Promise<CheckOutcome> {
     const limit = ctx.card!.rules.perTransactionLimit;
-    const amount = ctx.request.amount;
+    const amount = ctx.amount; // base currency (converted by F10 when needed)
     if (limit && amount > limit) {
       return { passed: false, code: DeclineCode.EXCEEDS_TRANSACTION_LIMIT, detail: `${fmt(amount)} is above the per-transaction limit of ${fmt(limit)}` };
     }
@@ -117,12 +121,13 @@ export class TransactionLimitHandler extends AuthorizationHandler {
 /** 8. Daily / monthly / lifetime totals of APPROVED charges + this amount. */
 export class PeriodLimitHandler extends AuthorizationHandler {
   readonly name = 'Daily, monthly and lifetime limits';
+  readonly overridable = true; // F13 policy rule
   constructor(private readonly cards: CardsService) { super(); }
   protected async check(ctx: AuthorizationContext): Promise<CheckOutcome> {
     const c = ctx.card!;
     const spend = await this.cards.spendSummary(ctx.m, c.id, ctx.tenantId);
     ctx.spend = spend;
-    const amount = ctx.request.amount;
+    const amount = ctx.amount;
     const checks: [number | null | undefined, number, DeclineCode, string][] = [
       [c.rules.dailyLimit, spend.today, DeclineCode.EXCEEDS_DAILY_LIMIT, 'daily'],
       [c.rules.monthlyLimit, spend.thisMonth, DeclineCode.EXCEEDS_MONTHLY_LIMIT, 'monthly'],
@@ -142,10 +147,10 @@ export class DepartmentFundsHandler extends AuthorizationHandler {
   readonly name = 'Department wallet balance';
   protected async check(ctx: AuthorizationContext): Promise<CheckOutcome> {
     const wallet = await ctx.m.findOne(Wallet, { where: { departmentId: ctx.card!.departmentId }, lock: { mode: 'pessimistic_write' } });
-    if (!wallet || wallet.balance < ctx.request.amount) {
-      return { passed: false, code: DeclineCode.INSUFFICIENT_DEPARTMENT_FUNDS, detail: `Department wallet has ${fmt(wallet?.balance ?? 0)}, needs ${fmt(ctx.request.amount)}` };
+    if (!wallet || wallet.balance < ctx.amount) {
+      return { passed: false, code: DeclineCode.INSUFFICIENT_DEPARTMENT_FUNDS, detail: `Department wallet has ${fmt(wallet?.balance ?? 0)}, needs ${fmt(ctx.amount)}` };
     }
     ctx.wallet = wallet;
-    return { passed: true, detail: `Balance ${fmt(wallet.balance)} covers ${fmt(ctx.request.amount)}` };
+    return { passed: true, detail: `Balance ${fmt(wallet.balance)} covers ${fmt(ctx.amount)}` };
   }
 }

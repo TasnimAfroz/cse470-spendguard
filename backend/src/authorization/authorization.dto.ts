@@ -28,6 +28,19 @@ export class ChargeDto {
   amount: number;
 
   /**
+   * F10: currency the merchant charges in (ISO code). Defaults to the company's base currency (BDT).
+   * A foreign amount is converted with the company's FX rate before any limit is checked.
+   */
+  @IsOptional()
+  @Matches(/^[A-Z]{3}$/, { message: 'currency must be a 3-letter code such as USD' })
+  currency?: string;
+
+  /** F13: one-time emergency override code given to the card holder by the Finance Admin. */
+  @IsOptional()
+  @Matches(/^\d{6}$/, { message: 'overrideCode must be 6 digits' })
+  overrideCode?: string;
+
+  /**
    * TESTING AID for the demo only: pretend the purchase happens at this moment,
    * so the time-window rule can be shown without waiting for night time.
    * It affects ONLY the day/time check; limits use the real clock.
