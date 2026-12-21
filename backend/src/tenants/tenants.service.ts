@@ -79,6 +79,9 @@ export class TenantsService {
       tenant.name = dto.name.trim();
     }
     if (dto.timezone) tenant.timezone = dto.timezone;
+    if (dto.limitEscalationThreshold !== undefined) tenant.limitEscalationThreshold = dto.limitEscalationThreshold;
+    if (dto.receiptRequiredAbove !== undefined) tenant.receiptRequiredAbove = dto.receiptRequiredAbove; // F14
+    if (dto.receiptDeadlineDays !== undefined) tenant.receiptDeadlineDays = dto.receiptDeadlineDays; // F14
     await this.tenants.save(tenant);
     await this.audit.log({ tenantId: tenant.id, actorId: user.userId, action: 'COMPANY_UPDATED', entityType: 'Tenant', entityId: tenant.id, details: { ...dto } });
     return tenant;

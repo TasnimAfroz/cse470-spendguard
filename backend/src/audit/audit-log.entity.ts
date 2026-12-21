@@ -3,7 +3,7 @@ import { Tenant } from '../tenants/tenant.entity';
 
 /**
  * MODEL – append-only audit log. Each row stores the hash of the previous row of the same tenant,
- * forming a hash chain (foundation for F22, whose viewer + verification come in Sprint 4).
+ * forming a hash chain. F20 adds the viewer, chain verification, checkpoints and an append-only database trigger.
  */
 @Entity('audit_logs')
 @Index(['tenantId', 'seq'])

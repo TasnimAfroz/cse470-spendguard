@@ -1,4 +1,4 @@
-import { IsEmail, IsIn, IsOptional, IsString, Length, MinLength, Validate, ValidatorConstraint, ValidatorConstraintInterface } from 'class-validator';
+import { IsEmail, IsIn, IsInt, IsNumber, Min, IsOptional, IsPositive, IsString, Length, Max, MinLength, Validate, ValidatorConstraint, ValidatorConstraintInterface } from 'class-validator';
 
 @ValidatorConstraint({ name: 'timezone' })
 class IsTimezone implements ValidatorConstraintInterface {
@@ -50,4 +50,25 @@ export class UpdateCompanyDto {
   @IsOptional()
   @Validate(IsTimezone)
   timezone?: string;
+
+  /** F12: limit-increase requests above this amount need finance approval too. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  @Max(100_000_000)
+  limitEscalationThreshold?: number;
+
+  /** F14: charges of at least this amount need a receipt. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100_000_000)
+  receiptRequiredAbove?: number;
+
+  /** F14: days allowed to upload a receipt. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  receiptDeadlineDays?: number;
 }

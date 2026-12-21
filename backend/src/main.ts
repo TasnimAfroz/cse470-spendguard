@@ -6,7 +6,7 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   // Fastify HTTP adapter – the course does not allow Express as the backend tool.
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter());
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({ bodyLimit: 8 * 1024 * 1024 }) /* F14: receipt images up to 5 MB, sent as base64 */);
   app.setGlobalPrefix('api');
   app.enableCors({ origin: true });
   // Validates every request body against its DTO class; unknown fields are rejected.
